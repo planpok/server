@@ -53,6 +53,7 @@ export class SessionsService implements OnModuleDestroy {
     const normalizedDeck = this.normalizeDeck(deck);
     const normalizedGroups = this.normalizeGroups(groups);
     const participantId = this.generateId('participant');
+    const publicParticipantId = this.hashToken(participantId);
     const code = this.generateSessionCode();
     const createdAt = new Date().toISOString();
     const moderatorToken = this.generateId('mod');
@@ -65,7 +66,7 @@ export class SessionsService implements OnModuleDestroy {
     const ownerGroupId = this.resolveOwnerGroupId(sessionGroups, ownerGroupName);
 
     const owner: Participant = {
-      id: participantId,
+      id: publicParticipantId,
       name: normalizedName,
       vote: null,
       joinedAt: createdAt,
@@ -74,8 +75,8 @@ export class SessionsService implements OnModuleDestroy {
 
     const session: Session = {
       code,
-      ownerParticipantId: participantId,
-      moderatorTokenHash: this.hashModeratorToken(moderatorToken),
+      ownerParticipantId: publicParticipantId,
+      moderatorTokenHash: this.hashToken(moderatorToken),
       deck: normalizedDeck,
       revealed: false,
       createdAt,
@@ -88,6 +89,7 @@ export class SessionsService implements OnModuleDestroy {
 
     return {
       participantId,
+      publicParticipantId,
       moderatorToken,
       session: this.toSessionView(session, false)
     };
@@ -103,8 +105,9 @@ export class SessionsService implements OnModuleDestroy {
     }
 
     const participantId = this.generateId('participant');
+    const publicParticipantId = this.hashToken(participantId);
     const participant: Participant = {
-      id: participantId,
+      id: publicParticipantId,
       name: this.resolveParticipantName(normalizedName, session.participants),
       vote: null,
       joinedAt: new Date().toISOString(),
@@ -116,6 +119,7 @@ export class SessionsService implements OnModuleDestroy {
 
     return {
       participantId,
+      publicParticipantId,
       session: this.toSessionView(session, false)
     };
   }
@@ -123,6 +127,9 @@ export class SessionsService implements OnModuleDestroy {
   joinGroup(code: string, participantId: string, groupId: string): SessionViewDto {
     const session = this.getSessionOrThrow(code);
     const participant = this.getParticipantOrThrow(session, participantId);
+    if (session.revealed) {
+      throw new ForbiddenException('Group changes are closed until the round is reset.');
+    }
     const group = this.getGroupOrThrow(session, groupId.trim());
     participant.groupId = group.id;
     this.persistSession(session);
@@ -137,6 +144,10 @@ export class SessionsService implements OnModuleDestroy {
   vote(code: string, participantId: string, card: string): SessionViewDto {
     const session = this.getSessionOrThrow(code);
     const participant = this.getParticipantOrThrow(session, participantId);
+    if (session.revealed) {
+      throw new ForbiddenException('Voting is closed until the round is reset.');
+    }
+
     const normalizedCard = card.trim();
 
     if (!session.deck.includes(normalizedCard)) {
@@ -184,16 +195,16 @@ export class SessionsService implements OnModuleDestroy {
 
   leave(code: string, participantId: string): LeaveSessionResponseDto {
     const session = this.getSessionOrThrow(code);
-    this.getParticipantOrThrow(session, participantId);
+    const member = this.getParticipantOrThrow(session, participantId);
 
-    if (session.ownerParticipantId === participantId) {
+    if (session.ownerParticipantId === member.id) {
       this.sessions.delete(session.code);
       this.deletePersistedSession(session.code);
       return { deleted: true };
     }
 
     session.participants = session.participants.filter(
-      (participant) => participant.id !== participantId
+      (participant) => participant !== member
     );
     this.persistSession(session);
 
@@ -220,7 +231,8 @@ export class SessionsService implements OnModuleDestroy {
   }
 
   private getParticipantOrThrow(session: Session, participantId: string): Participant {
-    const participant = session.participants.find((entry) => entry.id === participantId);
+    const publicId = this.hashToken(participantId);
+    const participant = session.participants.find((entry) => entry.id === publicId);
 
     if (!participant) {
       throw new NotFoundException('Participant not found in this session.');
@@ -240,9 +252,9 @@ export class SessionsService implements OnModuleDestroy {
   }
 
   private assertOwner(session: Session, participantId: string): void {
-    this.getParticipantOrThrow(session, participantId);
+    const member = this.getParticipantOrThrow(session, participantId);
 
-    if (session.ownerParticipantId !== participantId) {
+    if (session.ownerParticipantId !== member.id) {
       throw new ForbiddenException('Only the session owner can perform this action.');
     }
   }
@@ -294,7 +306,7 @@ export class SessionsService implements OnModuleDestroy {
       return false;
     }
 
-    return this.hashModeratorToken(token.trim()) === session.moderatorTokenHash;
+    return this.hashToken(token.trim()) === session.moderatorTokenHash;
   }
 
   private resolveParticipantName(baseName: string, participants: Participant[]): string {
@@ -371,7 +383,7 @@ export class SessionsService implements OnModuleDestroy {
     participants: Participant[],
     revealVotes: boolean
   ): GroupResultViewDto {
-    const voteCounts: Record<string, number> = {};
+    const voteCounts: Record<string, number> = Object.create(null);
     let votedCount = 0;
 
     for (const participant of participants) {
@@ -426,10 +438,10 @@ export class SessionsService implements OnModuleDestroy {
   }
 
   private generateId(prefix: string): string {
-    return `${prefix}_${randomBytes(8).toString('hex')}`;
+    return `${prefix}_${randomBytes(16).toString('hex')}`;
   }
 
-  private hashModeratorToken(token: string): string {
+  private hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');
   }
 

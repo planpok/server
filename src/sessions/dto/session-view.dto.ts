@@ -80,8 +80,11 @@ export class SessionViewDto {
 }
 
 export class SessionParticipantResponseDto {
-  @ApiProperty()
+  @ApiProperty({ description: 'Private credential for actions. Never share it.' })
   participantId!: string;
+
+  @ApiProperty({ description: 'Matches the participant in the public session view.' })
+  publicParticipantId!: string;
 
   @ApiProperty({ required: false })
   moderatorToken?: string;

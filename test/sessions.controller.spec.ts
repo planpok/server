@@ -49,14 +49,14 @@ describe('SessionsController', () => {
       name: 'Bob'
     });
     const owner = created.session.participants.find(
-      (participant) => participant.id === created.participantId
+      (participant) => participant.id === created.publicParticipantId
     );
 
     const updated = controller.joinGroup(created.session.code, {
       participantId: joined.participantId,
       groupId: created.session.groups[0].id
     });
-    const bob = updated.participants.find((participant) => participant.id === joined.participantId);
+    const bob = updated.participants.find((participant) => participant.id === joined.publicParticipantId);
 
     expect(owner?.groupName).toBe('Backend');
     expect(bob?.groupName).toBe('Backend');

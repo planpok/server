@@ -58,7 +58,7 @@ describe('SessionsService', () => {
 
   it('assigns the owner to a requested group by name when creating a session', () => {
     const result = service.createSession('Alice', ['1', '2', '3'], ['Backend', 'Frontend'], ' Frontend ');
-    const owner = result.session.participants.find((participant) => participant.id === result.participantId);
+    const owner = result.session.participants.find((participant) => participant.id === result.publicParticipantId);
     const frontendGroup = result.session.groups.find((group) => group.name === 'Frontend');
 
     expect(owner?.groupId).toBe(frontendGroup?.id);
@@ -104,12 +104,12 @@ describe('SessionsService', () => {
     expect(frontendGroupId).toBeDefined();
 
     const joined = service.joinSession(created.session.code, 'Bob', backendGroupId);
-    let bob = joined.session.participants.find((participant) => participant.id === joined.participantId);
+    let bob = joined.session.participants.find((participant) => participant.id === joined.publicParticipantId);
 
     expect(bob?.groupName).toBe('Backend');
 
     const updatedSession = service.joinGroup(created.session.code, joined.participantId, frontendGroupId!);
-    bob = updatedSession.participants.find((participant) => participant.id === joined.participantId);
+    bob = updatedSession.participants.find((participant) => participant.id === joined.publicParticipantId);
 
     expect(bob?.groupName).toBe('Frontend');
   });
@@ -123,6 +123,33 @@ describe('SessionsService', () => {
     expect(revealed.participants[0].hasVoted).toBe(true);
     expect(revealed.participants[0].vote).toBe('2');
     expect(service.toPublicSessionView(created.session.code).participants[0].vote).toBe('2');
+  });
+
+  it('rejects public IDs as credentials for all participant actions', () => {
+    const owner = service.createSession('Alice', ['1'], ['Team']);
+    const { code, groups } = owner.session;
+    const guest = service.joinSession(code, 'Bob');
+    const view = service.toPublicSessionView(code);
+    for (const member of [owner, guest]) {
+      expect(JSON.stringify(view)).not.toContain(member.participantId);
+      const id = member.publicParticipantId;
+      expect(() => service.vote(code, id, '1')).toThrow(NotFoundException);
+      expect(() => service.joinGroup(code, id, groups[0].id)).toThrow(NotFoundException);
+      expect(() => service.reveal(code, id)).toThrow(NotFoundException);
+      expect(() => service.reset(code, id)).toThrow(NotFoundException);
+      expect(() => service.leave(code, id)).toThrow(NotFoundException);
+    }
+  });
+
+  it('locks votes after reveal until reset and counts reserved card names', () => {
+    const { session, participantId } = service.createSession('Alice', ['__proto__', '1'], ['Team']);
+    service.vote(session.code, participantId, '__proto__');
+    const result = service.reveal(session.code, participantId);
+    expect(result.groupResults[1].voteCounts['__proto__']).toBe(1);
+    expect(() => service.vote(session.code, participantId, '1')).toThrow(ForbiddenException);
+    expect(() => service.joinGroup(session.code, participantId, session.groups[0].id)).toThrow(ForbiddenException);
+    service.reset(session.code, participantId);
+    service.vote(session.code, participantId, '1');
   });
 
   it('rejects a vote outside the deck', () => {

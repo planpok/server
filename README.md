@@ -149,3 +149,7 @@ A `Dockerfile` is provided in this directory. From the monorepo root, you can al
 ```bash
 docker compose up --build
 ```
+
+### Participant credentials
+
+Deploy the API and web client together. Create and join return a private `participantId` for actions and a `publicParticipantId` matching `session.participants[].id`. Never share or log the private value. Previously published IDs cannot authenticate after this update. Finish active rounds before upgrading and create new rooms afterwards. Existing SQLite records are retained.

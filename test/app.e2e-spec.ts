@@ -59,6 +59,7 @@ describe('Sessions API (e2e)', () => {
     expect(createdResponse.statusCode).toBe(201);
     const created = createdResponse.body as {
       participantId: string;
+      publicParticipantId: string;
       session: { code: string; groups: Array<{ id: string; name: string }> };
     };
 
@@ -102,12 +103,18 @@ describe('Sessions API (e2e)', () => {
     ).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: created.participantId,
+          id: created.publicParticipantId,
           hasVoted: true,
           vote: null
         })
       ])
     );
+
+    const malformed = await dispatchJson(app, 'POST', `/api/sessions/${created.session.code}/reveal`, {
+      participantId: created.participantId,
+      moderatorToken: {}
+    });
+    expect(malformed.statusCode).toBe(400);
 
     const revealedResponse = await dispatchJson(app, 'POST', `/api/sessions/${created.session.code}/reveal`, {
       participantId: created.participantId
@@ -121,7 +128,7 @@ describe('Sessions API (e2e)', () => {
     ).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: created.participantId,
+          id: created.publicParticipantId,
           hasVoted: true,
           vote: '2'
         })
@@ -170,7 +177,7 @@ describe('Sessions API (e2e)', () => {
     ).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: created.participantId,
+          id: created.publicParticipantId,
           hasVoted: false,
           vote: null
         })
